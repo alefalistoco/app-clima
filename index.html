@@ -182,10 +182,8 @@ async function mapInit(){
 if(typeof L==='undefined'){$('mapmsg').textContent='No se pudo cargar el mapa.';return}
 if(!map){
 map=L.map('map',{maxZoom:7,minZoom:3}).setView([pos.lat,pos.lon],6);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png',{maxZoom:7,attribution:'© OpenStreetMap © CARTO'}).addTo(map);
-map.createPane('lab');map.getPane('lab').style.zIndex=650;map.getPane('lab').style.pointerEvents='none';
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png',{maxZoom:7,pane:'lab'}).addTo(map);
-mk=L.circleMarker([pos.lat,pos.lon],{radius:8,color:'#fff',weight:3,fillColor:'#e63946',fillOpacity:1}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:7,attribution:'© OpenStreetMap'}).addTo(map);
+mk=L.marker([pos.lat,pos.lon],{keyboard:false,icon:L.divIcon({className:'',iconSize:[18,18],iconAnchor:[9,9],html:'<div style="width:18px;height:18px;border-radius:50%;background:#e63946;border:3px solid #fff;box-sizing:border-box"></div>'})}).addTo(map);
 }else{map.setView([pos.lat,pos.lon],6);mk.setLatLng([pos.lat,pos.lon])}
 loadFrames();
 }
@@ -202,7 +200,7 @@ function show(j){
 [rl,sl].forEach(l=>l&&map.removeLayer(l));rl=sl=null;const lab=[];
 const at=(a,n)=>a[a.length-1-(NF-1-n)]||a[0];
 if(mode!=='sat'){const f=at(R_,j);if(f){rl=L.tileLayer(f.url,{maxNativeZoom:7,maxZoom:7,opacity:.8,keepBuffer:0,zIndex:6}).addTo(map);lab.push('🌧️ Radar '+hh(f.t))}else lab.push('Radar sin datos')}
-if(mode!=='radar'){const f=at(S_,j);if(f){sl=L.tileLayer(f.url,{maxNativeZoom:f.z,maxZoom:7,opacity:mode==='both'?.6:1,keepBuffer:0,zIndex:4}).addTo(map);lab.push('🛰️ Satélite '+hh(f.t))}else lab.push('Satélite no disponible ahora')}
+if(mode!=='radar'){const f=at(S_,j);if(f){sl=L.tileLayer(f.url,{maxNativeZoom:f.z,maxZoom:7,opacity:mode==='both'?.6:.85,keepBuffer:0,zIndex:4}).addTo(map);lab.push('🛰️ Satélite '+hh(f.t))}else lab.push('Satélite no disponible ahora')}
 $('mapmsg').textContent=lab.join('  |  ');$('sl').value=j;
 }
 function stop(){clearInterval(timer);timer=null;$('pl').textContent='▶'}
