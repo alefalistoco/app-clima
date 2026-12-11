@@ -115,8 +115,7 @@ else if(!list.length)al.push('✅ Sin alertas del SMN para esta ubicación');
 const day=n=>`${sky(d.weather_code[n])[0]} ${sky(d.weather_code[n])[1]}, ${R(d.temperature_2m_min[n])}° a ${R(d.temperature_2m_max[n])}°, lluvia ${d.precipitation_probability_max[n]} %`;
 return[`📍 *${place}*`,`🕒 ${when(c.time)}`,'',`${s[0]} *${s[1]}, ${R(c.temperature_2m)}°* (se siente ${R(c.apparent_temperature)}°)`,`💧 Humedad ${c.relative_humidity_2m} %`,`💨 Viento ${R(c.wind_speed_10m)} km/h, ráfagas ${R(c.wind_gusts_10m)} km/h`,`🕶️ UV máximo hoy: ${R(d.uv_index_max[0])}`,'',`🌧️ ${r.text}`,`☂️ ${r.umbrella}`,'','*Próximas horas*',
 ...[1,3,6,9,12].map(n=>`${hm(h.time[i+n])} ${sky(h.weather_code[i+n],h.is_day[i+n])[0]} ${R(h.temperature_2m[i+n])}° 💧${h.precipitation_probability[i+n]} %`),
-'',`*Hoy:* ${day(0)}`,`*Mañana:* ${day(1)}`,'',...al,'','_Pronóstico de Open-Meteo, los horarios son aproximados. Alertas: SMN._'].join('
-');
+'',`*Hoy:* ${day(0)}`,`*Mañana:* ${day(1)}`,'',...al,'','_Pronóstico de Open-Meteo, los horarios son aproximados. Alertas: SMN._'].join('\n');
 }
 function preview(){if(!data)return;const r=rain();$('rain').textContent=`${r.text} ☂️ ${r.umbrella}`;$('prev').textContent=report();$('txt').disabled=false}
 function start(){return Math.max(0,data.hourly.time.findIndex(t=>t.slice(0,13)===data.current.time.slice(0,13)))}
