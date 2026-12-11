@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>App Clima</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef3f8;--card:#fff;--ink:#14233b;--soft:#52617a;--line:#d5deea;--btn:#14233b;--on:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1829;--card:#192540;--ink:#eef3ff;--soft:#a9b6d0;--line:#2c3b5c;--btn:#eef3ff;--on:#14233b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Bricolage Grotesque',system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:480px;margin:auto;padding:16px;display:grid;gap:14px}
+button{font:inherit;cursor:pointer;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.go{background:var(--btn);color:var(--on);font-weight:800}
+button:disabled{opacity:.5}
+canvas{width:100%;height:auto;border-radius:22px;display:block}
+section{background:var(--card);border-radius:16px;padding:14px}
+h2{font-size:1.05rem;margin:0 0 8px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)}
+.al{border-left:8px solid;padding:8px 10px;margin-top:8px}
+small,p{color:var(--soft);margin:4px 0}
+a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+<small id="msg" role="status">Buscando tu ubicación…</small>
+<canvas id="c" width="1080" height="1350" role="img" aria-label="Tarjeta del clima actual"></canvas>
+<button class="go" id="share" disabled>📲 Compartir por WhatsApp</button>
+<button id="gps">📍 Actualizar mi ubicación</button>
+<section><h2>⚠️ Alertas del SMN en tu ubicación</h2><div id="alerts">Cargando…</div></section>
+<section><h2>Ahora</h2><div id="now"></div></section>
+<section><h2>Próximas horas</h2><div id="hours"></div></section>
+<section><h2>7 días</h2><div id="days"></div></section>
+<small>Clima: <a href="https://open-meteo.com">Open-Meteo</a>. Alertas: <a href="https://www.smn.gob.ar/alertas">Servicio Meteorológico Nacional</a> (CC BY 4.0).</small>
+</main>
+<script>
+const $=id=>document.getElementById(id),R=Math.round;
+let pos=null,place='Mi ubicación',data=null,smn=null,blob=null;
+function sky(c,day=1){
+if(c>=95)return['⛈️','Tormenta','#1d1b3a','#6a4c93'];
+if((c>=71&&c<=77)||c==85||c==86)return['❄️','Nieve','#51708f','#9db8d0'];
+if(c>=51)return['🌧️','Lluvia','#183a5a','#3f7f93'];
+if(c>=45)return['🌫️','Niebla','#4d5a67','#8d9aa4'];
+if(c==3)return['☁️','Nublado','#3d5675','#7e98b3'];
+if(c>=1)return[day?'⛅':'☁️','Parcialmente nublado',day?'#2a6aa8':'#141f3d',day?'#80b4d8':'#3d5078'];
+return day?['☀️','Despejado','#0b5fb3','#55b0e4']:['🌙','Despejado','#0a1030','#2c3d73'];
+}
+const LV={Minor:[1,'Verde','#3a9d4f'],Moderate:[2,'Amarilla','#ffd60a'],Severe:[3,'Naranja','#ff8c1a'],Extreme:[4,'Roja','#d62828']};
+const when=t=>new Date(t).toLocaleString('es-AR',{weekday:'short',hour:'2-digit',minute:'2-digit'});
+function inside(lat,lon,p){let r=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const[a,b]=p[i],[c,d]=p[j];if((a>lat)!=(c>lat)&&lon<(d-b)*(lat-a)/(c-a)+b)r=!r}return r}
+function mine(){
+if(!smn||!pos)return[];const seen=new Set();
+return smn.alerts.filter(a=>new Date(a.expires)>Date.now()&&LV[a.severity]&&a.polygons.some(p=>inside(pos.lat,pos.lon,p)))
+.sort((a,b)=>new Date(a.onset)-new Date(b.onset))
+.filter(a=>{const k=a.event+a.severity;if(seen.has(k))return false;seen.add(k);return true});
+}
+function row(parent,cells){const e=document.createElement('div');e.className='row';cells.forEach(t=>{const s=document.createElement('span');s.textContent=t;e.append(s)});parent.append(e)}
+function rows(id,list){$(id).replaceChildren();list.forEach(r=>row($(id),r))}
+function alerts(){
+const box=$('alerts');box.replaceChildren();
+const add=(t,col)=>{const e=document.createElement(col?'div':'p');e.textContent=t;if(col){e.className='al';e.style.borderColor=col}box.append(e)};
+if(!smn){add('No se pudieron leer las alertas. Consultá smn.gob.ar/alertas.');return}
+const list=mine(),old=Date.now()-new Date(smn.updated)>36e5||smn.partial;
+list.forEach(a=>add(`${LV[a.severity][1]}: ${a.event}. Desde ${when(a.onset)} hasta ${when(a.expires)}. ${a.description}`,LV[a.severity][2]));
+if(!list.length&&!old&&pos)add('✅ No hay alertas vigentes para tu ubicación.');
+add('Leídas: '+when(smn.updated)+(old?'. Pueden estar incompletas o viejas: verificá en smn.gob.ar/alertas.':''));
+}
+async function loadAlerts(){
+try{const r=await fetch('smn.json?t='+Date.now());if(!r.ok)throw 0;smn=await r.json()}catch(e){smn=null}
+alerts();draw();
+}
+async function load(){
+if(!pos)return;
+try{
+const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pos.lat}&longitude=${pos.lon}&timezone=auto&forecast_days=7&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,precipitation,weather_code,is_day&hourly=temperature_2m,precipitation_probability,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max`);
+if(!r.ok)throw 0;data=await r.json();
+const c=data.current,h=data.hourly,d=data.daily,i=start();
+rows('now',[['🌡️ Temperatura',R(c.temperature_2m)+'°'],['🤚 Sensación',R(c.apparent_temperature)+'°'],['💧 Humedad',c.relative_humidity_2m+' %'],['💨 Viento / ráfagas',R(c.wind_speed_10m)+' / '+R(c.wind_gusts_10m)+' km/h'],['☔ Precipitación',c.precipitation+' mm'],['🕶️ UV máximo hoy',R(d.uv_index_max[0])]]);
+rows('hours',[1,2,3,6,9,12].map(n=>[h.time[i+n].slice(11,16),sky(h.weather_code[i+n],h.is_day[i+n])[0],R(h.temperature_2m[i+n])+'°','💧 '+h.precipitation_probability[i+n]+' %']));
+rows('days',d.time.map((t,n)=>[new Date(t+'T12:00').toLocaleDateString('es-AR',{weekday:'short',day:'numeric'}),sky(d.weather_code[n])[0],R(d.temperature_2m_min[n])+'° / '+R(d.temperature_2m_max[n])+'°']));
+$('msg').textContent=`📍 ${place} (precisión ±${R(pos.acc)} m). Dato de las ${c.time.slice(11,16)}`;
+draw();
+}catch(e){$('msg').textContent='No se pudo actualizar el clima. Revisá tu conexión.'}
+}
+function start(){return Math.max(0,data.hourly.time.findIndex(t=>t.slice(0,13)===data.current.time.slice(0,13)))}
+function locate(){
+$('msg').textContent='Buscando tu ubicación…';
+if(!navigator.geolocation){$('msg').textContent='Este navegador no permite usar la ubicación.';return}
+navigator.geolocation.getCurrentPosition(async p=>{
+pos={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy};place='Mi ubicación';
+try{const g=await(await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${pos.lat}&longitude=${pos.lon}&localityLanguage=es`)).json();place=g.locality||g.city||g.principalSubdivision||place}catch(e){}
+alerts();load();
+},()=>$('msg').textContent='Activá la ubicación (GPS) y permitila para esta página. Después tocá Actualizar.',{enableHighAccuracy:true,timeout:20000,maximumAge:0});
+}
+async function draw(){
+if(!data)return;try{await document.fonts.load("800 100px 'Bricolage Grotesque'")}catch(e){}
+const x=$('c').getContext('2d'),c=data.current,d=data.daily,s=sky(c.weather_code,c.is_day);
+const g=x.createLinearGradient(0,0,0,1350);g.addColorStop(0,s[2]);g.addColorStop(1,s[3]);x.fillStyle=g;x.fillRect(0,0,1080,1350);
+const text=(t,px,py,size,w=400,col='#fff')=>{x.fillStyle=col;x.font=`${w} ${size}px 'Bricolage Grotesque',system-ui`;x.fillText(t,px,py,1080-px-40)};
+text(s[0],740,420,240);
+text(place,70,120,58,800);
+text(new Date(c.time).toLocaleString('es-AR',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}),70,175,36);
+text(R(c.temperature_2m)+'°',60,500,300,800);
+text(s[1]+', se siente '+R(c.apparent_temperature)+'°',70,580,46);
+text(`↓ ${R(d.temperature_2m_min[0])}°   ↑ ${R(d.temperature_2m_max[0])}°   ☔ ${d.precipitation_probability_max[0]??0} %   💨 ${R(c.wind_speed_10m)} km/h`,70,645,38);
+const a=mine().filter(a=>new Date(a.onset)<Date.now()+1728e5).sort((a,b)=>LV[b.severity][0]-LV[a.severity][0])[0];
+if(a){const L=LV[a.severity],col=L[0]==4?'#fff':'#14233b';x.fillStyle=L[2];x.beginPath();x.roundRect(60,690,960,140,28);x.fill();
+text(`⚠️ Alerta ${L[1].toLowerCase()} del SMN`,90,747,40,800,col);text(a.event+', desde '+when(a.onset),90,800,36,400,col)}
+const i=start(),h=data.hourly,t=h.temperature_2m.slice(i,i+25),lo=Math.min(...t),span=Math.max(...t)-lo||1;
+const pts=t.map((v,n)=>[n*45,1100-(v-lo)/span*170]);
+x.fillStyle='#10213a';x.beginPath();x.moveTo(0,1350);pts.forEach(p=>x.lineTo(...p));x.lineTo(1080,1350);x.fill();
+[0,6,12,18].forEach(n=>{const px=Math.max(40,pts[n][0]);text(sky(h.weather_code[i+n],h.is_day[i+n])[0],px-25,pts[n][1]-70,50);text(R(t[n])+'°',px-20,pts[n][1]-18,40,800);text(n?h.time[i+n].slice(11,16):'Ahora',px-30,1180,30)});
+text('Próximas 24 horas',60,1250,40,800);
+text('Open-Meteo'+(a?' y SMN':''),60,1305,28);
+$('c').toBlob(b=>{blob=b;$('share').disabled=false},'image/png');
+}
+$('share').onclick=async()=>{
+const file=new File([blob],'clima.png',{type:'image/png'});
+if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]})}catch(e){}return}
+const l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download='clima.png';l.click();
+$('msg').textContent='Se descargó la imagen. Adjuntala en WhatsApp.';
+};
+$('gps').onclick=locate;
+locate();loadAlerts();
+const refresh=()=>{load();loadAlerts()};
+setInterval(refresh,3e5);document.onvisibilitychange=()=>{if(!document.hidden)refresh()};
+</script>
+</body>
+</html>
