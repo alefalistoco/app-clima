@@ -28,8 +28,11 @@ a{color:inherit}
 <small id="msg" role="status">Buscando tu ubicación…</small>
 <canvas id="c" width="1080" height="1350" role="img" aria-label="Tarjeta del clima actual"></canvas>
 <button class="go" id="share" disabled>📲 Compartir por WhatsApp</button>
+<button class="go" id="txt" disabled>💬 Enviar informe detallado</button>
 <button id="gps">📍 Actualizar mi ubicación</button>
 <section><h2>⚠️ Alertas del SMN en tu ubicación</h2><div id="alerts">Cargando…</div></section>
+<section><h2>☔ ¿Va a llover?</h2><div id="rain">Cargando…</div></section>
+<section><h2>💬 Vista previa del mensaje</h2><div id="prev" style="white-space:pre-wrap"></div></section>
 <section><h2>Ahora</h2><div id="now"></div></section>
 <section><h2>Próximas horas</h2><div id="hours"></div></section>
 <section><h2>7 días</h2><div id="days"></div></section>
@@ -74,7 +77,7 @@ alerts();draw();
 async function load(){
 if(!pos)return;
 try{
-const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pos.lat}&longitude=${pos.lon}&timezone=auto&forecast_days=7&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,precipitation,weather_code,is_day&hourly=temperature_2m,precipitation_probability,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max`);
+const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pos.lat}&longitude=${pos.lon}&timezone=auto&forecast_days=7&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,precipitation,weather_code,is_day&hourly=temperature_2m,precipitation,precipitation_probability,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max`);
 if(!r.ok)throw 0;data=await r.json();
 const c=data.current,h=data.hourly,d=data.daily,i=start();
 rows('now',[['🌡️ Temperatura',R(c.temperature_2m)+'°'],['🤚 Sensación',R(c.apparent_temperature)+'°'],['💧 Humedad',c.relative_humidity_2m+' %'],['💨 Viento / ráfagas',R(c.wind_speed_10m)+' / '+R(c.wind_gusts_10m)+' km/h'],['☔ Precipitación',c.precipitation+' mm'],['🕶️ UV máximo hoy',R(d.uv_index_max[0])]]);
@@ -84,6 +87,38 @@ $('msg').textContent=`📍 ${place} (precisión ±${R(pos.acc)} m). Dato de las 
 draw();
 }catch(e){$('msg').textContent='No se pudo actualizar el clima. Revisá tu conexión.'}
 }
+const hm=t=>t.slice(11,16);
+function rain(){
+const c=data.current,h=data.hourly,i=start();
+const wet=n=>(h.precipitation[n]>=0.1&&h.precipitation_probability[n]>=30)||h.precipitation_probability[n]>=60;
+let n=i+1;while(n<=i+24&&!wet(n))n++;
+const found=n<=i+24,max=Math.max(...h.precipitation_probability.slice(i+1,i+13));
+let e=n;while(found&&e<i+48&&wet(e+1))e++;
+const now=c.precipitation>0;
+let when_,short;
+if(now){short='Está lloviendo ahora';when_=short+(found&&n==i+1?`. Podría seguir hasta cerca de las ${hm(h.time[e])}.`:'. Podría parar dentro de la próxima hora.')}
+else if(found){const mins=(new Date(h.time[n-1])-new Date(c.time))/6e4,falta=mins<=0?'en menos de 1 hora':mins<60?`en unos ${R(mins)} min`:`en unas ${R(mins/60)} h`;
+const p=Math.max(...h.precipitation_probability.slice(n,e+1)),mm=h.precipitation.slice(n,e+1).reduce((a,b)=>a+b,0);
+short=`Posible lluvia ${falta}`;
+when_=`${short}: desde las ${hm(h.time[n-1])} hasta las ${hm(h.time[e])} aprox. Probabilidad máx. ${p} %, unos ${mm.toFixed(1)} mm.`}
+else{short='Sin lluvia prevista en 24 h';when_=short+'.'}
+const soon=now||(found&&n<=i+12);
+const umbrella=soon?'Sí, salí con paraguas.':max>=35?'Por las dudas, llevá paraguas.':'No hace falta paraguas en las próximas 12 h.';
+return{text:when_,short,umbrella};
+}
+function report(){
+const c=data.current,h=data.hourly,d=data.daily,i=start(),s=sky(c.weather_code,c.is_day),r=rain();
+const list=mine(),old=!smn||smn.partial||Date.now()-new Date(smn.updated)>36e5,dot={1:'🟢',2:'🟡',3:'🟠',4:'🔴'};
+const al=list.map(a=>`${dot[LV[a.severity][0]]} Alerta ${LV[a.severity][1].toLowerCase()}: ${a.event}, desde ${when(a.onset)} hasta ${when(a.expires)}`);
+if(old)al.push('❔ No pude verificar bien las alertas: consultá smn.gob.ar/alertas');
+else if(!list.length)al.push('✅ Sin alertas del SMN para esta ubicación');
+const day=n=>`${sky(d.weather_code[n])[0]} ${sky(d.weather_code[n])[1]}, ${R(d.temperature_2m_min[n])}° a ${R(d.temperature_2m_max[n])}°, lluvia ${d.precipitation_probability_max[n]} %`;
+return[`📍 *${place}*`,`🕒 ${when(c.time)}`,'',`${s[0]} *${s[1]}, ${R(c.temperature_2m)}°* (se siente ${R(c.apparent_temperature)}°)`,`💧 Humedad ${c.relative_humidity_2m} %`,`💨 Viento ${R(c.wind_speed_10m)} km/h, ráfagas ${R(c.wind_gusts_10m)} km/h`,`🕶️ UV máximo hoy: ${R(d.uv_index_max[0])}`,'',`🌧️ ${r.text}`,`☂️ ${r.umbrella}`,'','*Próximas horas*',
+...[1,3,6,9,12].map(n=>`${hm(h.time[i+n])} ${sky(h.weather_code[i+n],h.is_day[i+n])[0]} ${R(h.temperature_2m[i+n])}° 💧${h.precipitation_probability[i+n]} %`),
+'',`*Hoy:* ${day(0)}`,`*Mañana:* ${day(1)}`,'',...al,'','_Pronóstico de Open-Meteo, los horarios son aproximados. Alertas: SMN._'].join('
+');
+}
+function preview(){if(!data)return;const r=rain();$('rain').textContent=`${r.text} ☂️ ${r.umbrella}`;$('prev').textContent=report();$('txt').disabled=false}
 function start(){return Math.max(0,data.hourly.time.findIndex(t=>t.slice(0,13)===data.current.time.slice(0,13)))}
 function locate(){
 $('msg').textContent='Buscando tu ubicación…';
@@ -95,7 +130,7 @@ alerts();load();
 },()=>$('msg').textContent='Activá la ubicación (GPS) y permitila para esta página. Después tocá Actualizar.',{enableHighAccuracy:true,timeout:20000,maximumAge:0});
 }
 async function draw(){
-if(!data)return;try{await document.fonts.load("800 100px 'Bricolage Grotesque'")}catch(e){}
+if(!data)return;preview();try{await document.fonts.load("800 100px 'Bricolage Grotesque'")}catch(e){}
 const x=$('c').getContext('2d'),c=data.current,d=data.daily,s=sky(c.weather_code,c.is_day);
 const g=x.createLinearGradient(0,0,0,1350);g.addColorStop(0,s[2]);g.addColorStop(1,s[3]);x.fillStyle=g;x.fillRect(0,0,1080,1350);
 const text=(t,px,py,size,w=400,col='#fff')=>{x.fillStyle=col;x.font=`${w} ${size}px 'Bricolage Grotesque',system-ui`;x.fillText(t,px,py,1080-px-40)};
@@ -112,15 +147,20 @@ const i=start(),h=data.hourly,t=h.temperature_2m.slice(i,i+25),lo=Math.min(...t)
 const pts=t.map((v,n)=>[n*45,1100-(v-lo)/span*170]);
 x.fillStyle='#10213a';x.beginPath();x.moveTo(0,1350);pts.forEach(p=>x.lineTo(...p));x.lineTo(1080,1350);x.fill();
 [0,6,12,18].forEach(n=>{const px=Math.max(40,pts[n][0]);text(sky(h.weather_code[i+n],h.is_day[i+n])[0],px-25,pts[n][1]-70,50);text(R(t[n])+'°',px-20,pts[n][1]-18,40,800);text(n?h.time[i+n].slice(11,16):'Ahora',px-30,1180,30)});
-text('Próximas 24 horas',60,1250,40,800);
+text('☂️ '+rain().short,60,1250,40,800);
 text('Open-Meteo'+(a?' y SMN':''),60,1305,28);
 $('c').toBlob(b=>{blob=b;$('share').disabled=false},'image/png');
 }
 $('share').onclick=async()=>{
 const file=new File([blob],'clima.png',{type:'image/png'});
-if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]})}catch(e){}return}
+if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file],text:report()})}catch(e){}return}
 const l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download='clima.png';l.click();
 $('msg').textContent='Se descargó la imagen. Adjuntala en WhatsApp.';
+};
+$('txt').onclick=async()=>{
+const t=report();
+if(navigator.share){try{await navigator.share({text:t})}catch(e){}return}
+location.href='https://api.whatsapp.com/send?text='+encodeURIComponent(t);
 };
 $('gps').onclick=locate;
 locate();loadAlerts();
