@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>App Clima</title>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <style>
 :root{color-scheme:light;--bg:#eef3f8;--card:#fff;--ink:#14233b;--soft:#52617a;--line:#d5deea;--btn:#14233b;--on:#fff}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1829;--card:#192540;--ink:#eef3ff;--soft:#a9b6d0;--line:#2c3b5c;--btn:#eef3ff;--on:#14233b}}
@@ -22,8 +21,8 @@ h2{font-size:1.05rem;margin:0 0 8px}
 .al{border-left:8px solid;padding:8px 10px;margin-top:8px}
 small,p{color:var(--soft);margin:4px 0}
 a{color:inherit}
-#map{height:380px;border-radius:12px;background:#0b1220}
-.seg{display:flex;gap:6px;margin:8px 0}.seg button{flex:1;padding:9px 4px}.seg .on{background:var(--btn);color:var(--on);font-weight:800}
+#wf{width:100%;height:460px;border:0;border-radius:12px;background:#0b1220}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.seg button{flex:1 1 30%;padding:9px 4px}.seg .on{background:var(--btn);color:var(--on);font-weight:800}
 input[type=range]{width:100%}
 </style>
 </head>
@@ -35,12 +34,11 @@ input[type=range]{width:100%}
 <button class="go" id="txt" disabled>💬 Enviar informe detallado</button>
 <button id="gps">📍 Actualizar mi ubicación</button>
 <section><h2>⚠️ Alertas del SMN en tu ubicación</h2><div id="alerts">Cargando…</div></section>
-<section><h2>🛰️ Radar y satélite en vivo</h2>
-<div class="seg"><button id="mR" class="on">Radar</button><button id="mS">Satélite</button><button id="mB">Ambos</button><button id="pl">▶</button></div>
-<div id="map" role="img" aria-label="Mapa con radar y satélite"></div>
-<input type="range" id="sl" min="0" max="5" value="5" aria-label="Línea de tiempo">
-<small id="mapmsg">Cargando mapa…</small>
-<small>El radar solo muestra lluvia donde hay radares cerca. El satélite tiene unos 40 a 60 min de demora. Radar: <a href="https://www.rainviewer.com">RainViewer</a>. Satélite: NASA GIBS (GOES-East).</small></section>
+<section><h2>🛰️ Radar y mapas en vivo</h2>
+<div class="seg"><button data-o="radar" class="on">🌧️ Radar</button><button data-o="rain">☔ Lluvia</button><button data-o="wind">💨 Viento</button><button data-o="thunder">⛈️ Tormentas</button><button data-o="satellite">🛰️ Satélite</button><button data-o="clouds">☁️ Nubes</button></div>
+<iframe id="wf" title="Mapa del tiempo" loading="lazy"></iframe>
+<small>Pellizcá o usá + / − para acercar. Abajo del mapa hay una barra de tiempo para animar. <a id="wopen" target="_blank" rel="noopener">Abrir en pantalla completa</a>.</small>
+<small>Mapas de <a href="https://www.windy.com">Windy</a>. El radar solo muestra lluvia donde hay radares cerca; el modo Lluvia es un pronóstico de modelo.</small></section>
 <section><h2>☔ ¿Va a llover?</h2><div id="rain">Cargando…</div></section>
 <section><h2>💬 Vista previa del mensaje</h2><div id="prev" style="white-space:pre-wrap"></div></section>
 <section><h2>Ahora</h2><div id="now"></div></section>
@@ -48,7 +46,6 @@ input[type=range]{width:100%}
 <section><h2>7 días</h2><div id="days"></div></section>
 <small>Clima: <a href="https://open-meteo.com">Open-Meteo</a>. Alertas: <a href="https://www.smn.gob.ar/alertas">Servicio Meteorológico Nacional</a> (CC BY 4.0).</small>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 const $=id=>document.getElementById(id),R=Math.round;
 let pos=null,place='Mi ubicación',data=null,smn=null,blob=null;
@@ -136,7 +133,7 @@ if(!navigator.geolocation){$('msg').textContent='Este navegador no permite usar 
 navigator.geolocation.getCurrentPosition(async p=>{
 pos={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy};place='Mi ubicación';
 try{const g=await(await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${pos.lat}&longitude=${pos.lon}&localityLanguage=es`)).json();place=g.locality||g.city||g.principalSubdivision||place}catch(e){}
-alerts();load();mapInit();
+alerts();load();windy();
 },()=>$('msg').textContent='Activá la ubicación (GPS) y permitila para esta página. Después tocá Actualizar.',{enableHighAccuracy:true,timeout:20000,maximumAge:0});
 }
 async function draw(){
@@ -173,43 +170,18 @@ if(navigator.share){try{await navigator.share({text:t})}catch(e){}return}
 location.href='https://api.whatsapp.com/send?text='+encodeURIComponent(t);
 };
 $('gps').onclick=locate;
-let map,mk,rl,sl,mode='radar',timer=null,R_=[],S_=[],NF=6;
-const hh=t=>new Date(t).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'});
-const gibs=(b,l,t)=>`https://gibs.earthdata.nasa.gov/wmts/epsg3857/${b}/GOES-East_ABI_GeoColor/default/${t}/GoogleMapsCompatible_Level${l}/{z}/{y}/{x}.png`;
-const probe=u=>new Promise(r=>{const im=new Image();im.onload=()=>r(1);im.onerror=()=>r(0);im.src=u.replace('{z}',2).replace('{y}',2).replace('{x}',1)});
-function satTimes(){const t=Math.floor((Date.now()-55*6e4)/6e5)*6e5;return[...Array(NF)].map((_,j)=>new Date(t-(NF-1-j)*6e5).toISOString().slice(0,19)+'Z')}
-async function mapInit(){
-if(typeof L==='undefined'){$('mapmsg').textContent='No se pudo cargar el mapa.';return}
-if(!map){
-map=L.map('map',{maxZoom:7,minZoom:3}).setView([pos.lat,pos.lon],6);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:7,attribution:'© OpenStreetMap'}).addTo(map);
-mk=L.marker([pos.lat,pos.lon],{keyboard:false,icon:L.divIcon({className:'',iconSize:[18,18],iconAnchor:[9,9],html:'<div style="width:18px;height:18px;border-radius:50%;background:#e63946;border:3px solid #fff;box-sizing:border-box"></div>'})}).addTo(map);
-}else{map.setView([pos.lat,pos.lon],6);mk.setLatLng([pos.lat,pos.lon])}
-loadFrames();
+let wmode='radar';
+const WZ={radar:8,rain:8,wind:8,thunder:7,satellite:7,clouds:7};
+function windy(){
+if(!pos)return;
+const la=pos.lat.toFixed(3),lo=pos.lon.toFixed(3);
+const u=`https://embed.windy.com/embed2.html?lat=${la}&lon=${lo}&zoom=${WZ[wmode]}&level=surface&overlay=${wmode}&menu=&message=true&marker=true&calendar=now&pressure=&type=map&location=coordinates&detail=&detailLat=${la}&detailLon=${lo}&metricWind=km/h&metricTemp=${encodeURIComponent('°C')}&radarRange=-1`;
+if($('wf').getAttribute('src')!==u)$('wf').src=u;
+$('wopen').href=`https://www.windy.com/?${wmode},${la},${lo},9`;
 }
-async function loadFrames(){
-stop();R_=[];S_=[];
-try{const rv=await(await fetch('https://api.rainviewer.com/public/weather-maps.json')).json();
-R_=(rv.radar?.past||[]).slice(-NF).map(p=>({t:p.time*1000,url:`${rv.host}${p.path}/256/{z}/{x}/{y}/2/1_1.png`,z:7}))}catch(e){}
-const ts=satTimes(),pick=await(async()=>{for(const[b,l]of[['best',7],['best',6],['best',8],['all',7]])if(await probe(gibs(b,l,ts[0])))return[b,l];return null})();
-if(pick)S_=ts.map(t=>({t,url:gibs(pick[0],pick[1],t),z:pick[1]}));
-$('sl').max=NF-1;show(NF-1);
-setTimeout(()=>map.invalidateSize(),200);
-}
-function show(j){
-[rl,sl].forEach(l=>l&&map.removeLayer(l));rl=sl=null;const lab=[];
-const at=(a,n)=>a[a.length-1-(NF-1-n)]||a[0];
-if(mode!=='sat'){const f=at(R_,j);if(f){rl=L.tileLayer(f.url,{maxNativeZoom:7,maxZoom:7,opacity:.8,keepBuffer:0,zIndex:6}).addTo(map);lab.push('🌧️ Radar '+hh(f.t))}else lab.push('Radar sin datos')}
-if(mode!=='radar'){const f=at(S_,j);if(f){sl=L.tileLayer(f.url,{maxNativeZoom:f.z,maxZoom:7,opacity:mode==='both'?.6:.85,keepBuffer:0,zIndex:4}).addTo(map);lab.push('🛰️ Satélite '+hh(f.t))}else lab.push('Satélite no disponible ahora')}
-$('mapmsg').textContent=lab.join('  |  ');$('sl').value=j;
-}
-function stop(){clearInterval(timer);timer=null;$('pl').textContent='▶'}
-function setMode(m){mode=m;stop();['R','S','B'].forEach(k=>$('m'+k).className='');$('m'+{radar:'R',sat:'S',both:'B'}[m]).className='on';if(map)show(NF-1)}
-$('mR').onclick=()=>setMode('radar');$('mS').onclick=()=>setMode('sat');$('mB').onclick=()=>setMode('both');
-$('sl').oninput=e=>{stop();if(map)show(+e.target.value)};
-$('pl').onclick=()=>{if(timer){stop();return}let j=0;$('pl').textContent='⏸';show(0);timer=setInterval(()=>{j++;show(j);if(j>=NF-1)stop()},1300)};
+document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{wmode=b.dataset.o;document.querySelectorAll('[data-o]').forEach(x=>x.className=x===b?'on':'');windy()});
 locate();loadAlerts();
-const refresh=()=>{load();loadAlerts();if(map)loadFrames()};
+const refresh=()=>{load();loadAlerts()};
 setInterval(refresh,3e5);document.onvisibilitychange=()=>{if(!document.hidden)refresh()};
 </script>
 </body>
